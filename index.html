@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AZ B2B Pulse</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; background: #0f172a; color: #f8fafc; }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    input, select, button { padding: 8px 10px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; }
+    table { width: 100%; border-collapse: collapse; background: #1e293b; }
+    th, td { padding: 10px; border-bottom: 1px solid #334155; text-align: left; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h1>AZ B2B Pulse — Field Tracker</h1>
+  <div class="bar">
+    <input id="q" placeholder="Filter city, ZIP, or business..." />
+    <label><input type="file" id="csvFile" accept=".csv" /> Import CSV</label>
+    <button id="exportBtn" type="button">Export JSON Backup</button>
+  </div>
+  <table>
+    <thead><tr><th>Business</th><th>City</th><th>ZIP</th><th>Fiber / Stage</th><th>Worked</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <script>
+    const KEY = "az_b2b_pulse_v1";
+    let leads = JSON.parse(localStorage.getItem(KEY) || "[]");
+    const rowsEl = document.getElementById("rows");
+    const qEl = document.getElementById("q");
+    function save() { localStorage.setItem(KEY, JSON.stringify(leads)); render(); }
+    function render() {
+      const q = qEl.value.trim().toLowerCase();
+      const filtered = leads.filter(r => JSON.stringify(r).toLowerCase().includes(q));
+      rowsEl.innerHTML = filtered.map((r, i) => `<tr>
+        <td>${r.business_name || ""}</td><td>${r.city || ""}</td><td>${r.zip || ""}</td>
+        <td>${r.fiber_status || r.permit_stage || ""}</td>
+        <td><input type="checkbox" ${r.lead_worked === "Yes" ? "checked" : ""} onchange="toggle(${i}, this.checked)"></td>
+      </tr>`).join("");
+    }
+    window.toggle = (i, checked) => { leads[i].lead_worked = checked ? "Yes" : "No"; save(); };
+    qEl.addEventListener("input", render);
+    document.getElementById("csvFile").addEventListener("change", async (e) => {
+      const text = await e.target.files[0].text();
+      const [headerLine, ...lines] = text.split(/\r?\n/).filter(Boolean);
+      const headers = headerLine.split(",").map(h => h.trim());
+      const parsed = lines.map(line => {
+        const vals = line.match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g) || [];
+        return Object.fromEntries(headers.map((h, idx) => [h, (vals[idx] || "").replace(/^"|"$/g, "")]));
+      });
+      leads = parsed; save();
+    });
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(leads, null, 2)], { type: "application/json" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "az_b2b_pulse_backup.json"; a.click();
+    });
+    render();
+  </script>
+</body>
+</html>
