@@ -3,57 +3,722 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AZ B2B Pulse</title>
+  <title>AZ B2B Pulse — Spectrum Business D2D Field Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 24px; background: #0f172a; color: #f8fafc; }
-    .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-    input, select, button { padding: 8px 10px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; }
-    table { width: 100%; border-collapse: collapse; background: #1e293b; }
-    th, td { padding: 10px; border-bottom: 1px solid #334155; text-align: left; font-size: 14px; }
+    body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .drawer-backdrop { background: rgba(15, 23, 42, 0.65); }
+    .badge { display: inline-flex; align-items: center; padding: 0.15rem 0.5rem; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white !important; color: black !important; }
+    }
   </style>
 </head>
-<body>
-  <h1>AZ B2B Pulse — Field Tracker</h1>
-  <div class="bar">
-    <input id="q" placeholder="Filter city, ZIP, or business..." />
-    <label><input type="file" id="csvFile" accept=".csv" /> Import CSV</label>
-    <button id="exportBtn" type="button">Export JSON Backup</button>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+
+  <!-- Top Header -->
+  <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-30 no-print">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+          <h1 class="text-lg font-bold tracking-tight text-white">AZ B2B Pulse</h1>
+          <span class="text-xs font-medium px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">Spectrum Business D2D</span>
+        </div>
+        <p class="text-xs text-slate-400 mt-0.5">Arizona New Businesses, Commercial Permits &amp; Fiber Buildout Tracker</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="refreshDailyBtn" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 transition">
+          + Daily Pull
+        </button>
+        <button id="refreshWeeklyBtn" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-indigo-300 transition">
+          + Weekly Pull
+        </button>
+        <label class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 text-white cursor-pointer transition">
+          Import CSV
+          <input id="csvImportInput" type="file" accept=".csv" class="hidden" />
+        </label>
+        <button id="exportCsvBtn" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white transition">
+          Export CSV
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-5 space-y-5">
+
+    <!-- KPI Strip -->
+    <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
+        <div class="text-xs text-slate-400">Total Leads</div>
+        <div id="kpiTotal" class="text-2xl font-bold text-white mt-1">0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
+        <div class="text-xs text-slate-400">Commercial Storefronts</div>
+        <div id="kpiStorefronts" class="text-2xl font-bold text-sky-400 mt-1">0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
+        <div class="text-xs text-slate-400">New Const. / TI</div>
+        <div id="kpiConstruction" class="text-2xl font-bold text-amber-400 mt-1">0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
+        <div class="text-xs text-slate-400">No Fiber Yet (Survey)</div>
+        <div id="kpiNoFiber" class="text-2xl font-bold text-rose-400 mt-1">0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 col-span-2 sm:col-span-1">
+        <div class="text-xs text-slate-400">Buyout Eligible</div>
+        <div id="kpiBuyout" class="text-2xl font-bold text-emerald-400 mt-1">0</div>
+      </div>
+    </section>
+
+    <!-- Filters & Controls -->
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3 no-print">
+      <div class="flex flex-wrap items-center gap-2">
+        <input id="searchInput" type="text" placeholder="Search business, address, GC, ZIP, owner..." class="flex-1 min-w-[200px] px-3 py-2 text-sm rounded-lg bg-slate-950 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-sky-500" />
+        <select id="cityFilter" class="px-3 py-2 text-sm rounded-lg bg-slate-950 border border-slate-700 text-slate-200">
+          <option value="">All Cities</option>
+        </select>
+        <select id="zipFilter" class="px-3 py-2 text-sm rounded-lg bg-slate-950 border border-slate-700 text-slate-200">
+          <option value="">All ZIPs</option>
+        </select>
+        <select id="repFilter" class="px-3 py-2 text-sm rounded-lg bg-slate-950 border border-slate-700 text-slate-200">
+          <option value="">All Reps</option>
+        </select>
+        <select id="stageFilter" class="px-3 py-2 text-sm rounded-lg bg-slate-950 border border-slate-700 text-slate-200">
+          <option value="">All Permit Stages</option>
+          <option value="In Review">In Review</option>
+          <option value="Active Permit">Active Permit</option>
+          <option value="Final / C of O">Final / C of O</option>
+        </select>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-lg bg-slate-950 p-1 border border-slate-800">
+            <button data-type="all" class="type-pill px-2.5 py-1 text-xs font-semibold rounded-md bg-sky-600 text-white">All Leads</button>
+            <button data-type="Opened Business" class="type-pill px-2.5 py-1 text-xs font-semibold rounded-md text-slate-400 hover:text-white">Opened Businesses</button>
+            <button data-type="New Construction / TI" class="type-pill px-2.5 py-1 text-xs font-semibold rounded-md text-slate-400 hover:text-white">New Const. / TI</button>
+          </div>
+          <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer bg-slate-950 px-2.5 py-1.5 rounded-lg border border-slate-800">
+            <input id="storefrontOnly" type="checkbox" class="rounded accent-sky-500" />
+            Storefront Only
+          </label>
+          <label class="inline-flex items-center gap-1.5 text-xs text-rose-300 cursor-pointer bg-slate-950 px-2.5 py-1.5 rounded-lg border border-slate-800">
+            <input id="noFiberOnly" type="checkbox" class="rounded accent-rose-500" />
+            No Fiber Playbook
+          </label>
+          <label class="inline-flex items-center gap-1.5 text-xs text-emerald-300 cursor-pointer bg-slate-950 px-2.5 py-1.5 rounded-lg border border-slate-800">
+            <input id="buyoutOnly" type="checkbox" class="rounded accent-emerald-500" />
+            Buyout Eligible
+          </label>
+        </div>
+
+        <div class="inline-flex rounded-lg bg-slate-950 p-1 border border-slate-800">
+          <button id="viewTableBtn" class="px-3 py-1 text-xs font-semibold rounded-md bg-slate-700 text-white">Worksheet View</button>
+          <button id="viewCardsBtn" class="px-3 py-1 text-xs font-semibold rounded-md text-slate-400 hover:text-white">D2D Locations View</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Multi-Stop Route Bar -->
+    <div id="routeBar" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-40 bg-sky-700 text-white px-5 py-3 rounded-2xl shadow-2xl border border-sky-400 flex items-center gap-4 no-print">
+      <span class="text-sm font-semibold"><span id="routeCount">0</span> stops selected</span>
+      <button id="launchRouteBtn" class="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-white text-sky-900 hover:bg-sky-50 transition">
+        Launch Multi-Stop Route
+      </button>
+      <button id="clearRouteBtn" class="text-xs text-sky-100 hover:text-white underline">Clear</button>
+    </div>
+
+    <!-- Worksheet Table View -->
+    <section id="tableView" class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-950/70 text-slate-400 text-xs uppercase border-b border-slate-800">
+            <tr>
+              <th class="p-3 w-8 no-print"></th>
+              <th class="p-3">Business / Location</th>
+              <th class="p-3">Type / Stage</th>
+              <th class="p-3">Fiber Status</th>
+              <th class="p-3">Provider / Buyout</th>
+              <th class="p-3">Rep</th>
+              <th class="p-3 text-center">Call</th>
+              <th class="p-3 text-center">Knock</th>
+              <th class="p-3 text-center">Survey</th>
+              <th class="p-3 text-center">Worked</th>
+              <th class="p-3 text-right no-print">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody" class="divide-y divide-slate-800/80"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Physical Locations (D2D Cards) View -->
+    <section id="cardsView" class="hidden grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></section>
+
+    <div class="flex justify-between items-center text-xs text-slate-500 pt-2 pb-10 no-print">
+      <span id="statusMsg">Ready. Notes and checkboxes save automatically in this browser.</span>
+      <button id="resetDemoBtn" class="hover:text-slate-300 underline">Reset sample data</button>
+    </div>
+  </main>
+
+  <!-- Slide-over Worksheet Drawer -->
+  <div id="drawerBackdrop" class="hidden fixed inset-0 z-50 drawer-backdrop flex justify-end no-print">
+    <aside class="w-full max-w-lg bg-slate-900 border-l border-slate-800 h-full overflow-y-auto p-5 space-y-5 shadow-2xl">
+      <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+        <div>
+          <div id="dId" class="text-[11px] font-mono text-slate-400"></div>
+          <h2 id="dName" class="text-lg font-bold text-white"></h2>
+          <p id="dAddress" class="text-xs text-slate-300 mt-0.5"></p>
+        </div>
+        <button id="closeDrawerBtn" class="text-slate-400 hover:text-white text-xl leading-none px-2 py-1">&times;</button>
+      </div>
+
+      <div class="flex gap-2">
+        <a id="dMapsLink" target="_blank" rel="noopener" class="flex-1 text-center px-3 py-2 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 text-white">Open in Google Maps</a>
+        <a id="dCallLink" class="px-3 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">Call</a>
+      </div>
+
+      <!-- Checkboxes -->
+      <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Field Activity Checklist</div>
+        <div class="grid grid-cols-2 gap-2.5 text-sm">
+          <label class="flex items-center gap-2 cursor-pointer"><input id="dCallAttempted" type="checkbox" class="accent-sky-500" /> Call Attempted</label>
+          <label class="flex items-center gap-2 cursor-pointer"><input id="dDoorKnocked" type="checkbox" class="accent-sky-500" /> Door Knocked</label>
+          <label class="flex items-center gap-2 cursor-pointer"><input id="dLeadWorked" type="checkbox" class="accent-emerald-500" /> Lead Worked</label>
+          <label class="flex items-center gap-2 cursor-pointer"><input id="dBuyoutEligible" type="checkbox" class="accent-emerald-500" /> Buyout Eligible</label>
+        </div>
+      </div>
+
+      <!-- New Construction & Buildout Workflow -->
+      <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-3">
+        <div class="text-xs font-semibold uppercase tracking-wider text-amber-400">New Construction &amp; Buildout Workflow</div>
+        <div class="grid grid-cols-2 gap-2.5 text-sm">
+          <label class="flex items-center gap-2 cursor-pointer"><input id="dSurveySubmitted" type="checkbox" class="accent-rose-500" /> Site Survey Submitted</label>
+          <label class="flex items-center gap-2 cursor-pointer"><input id="dBridgePitched" type="checkbox" class="accent-amber-500" /> Coax / 5G Bridge Pitched</label>
+        </div>
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label class="block text-slate-400 mb-1">Permit Stage</label>
+            <select id="dPermitStage" class="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-white">
+              <option value="">—</option>
+              <option value="In Review">In Review</option>
+              <option value="Active Permit">Active Permit</option>
+              <option value="Final / C of O">Final / C of O</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Target Open Date</label>
+            <input id="dTargetOpen" type="date" class="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-white" />
+          </div>
+          <div class="col-span-2">
+            <label class="block text-slate-400 mb-1">GC / Developer Contact</label>
+            <input id="dGc" type="text" class="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-white" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Assignment & Provider -->
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div>
+          <label class="block text-slate-400 mb-1">Assigned Rep</label>
+          <input id="dRep" type="text" list="repSuggestions" class="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-white" />
+          <datalist id="repSuggestions">
+            <option value="Unassigned"></option>
+            <option value="Kevin"></option>
+            <option value="Rep A"></option>
+            <option value="Rep B"></option>
+          </datalist>
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Fiber Status</label>
+          <select id="dFiberStatus" class="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-white">
+            <option value="Fiber Live">Fiber Live</option>
+            <option value="Coax / Fiber-Powered">Coax / Fiber-Powered</option>
+            <option value="No Fiber — Buildout Survey">No Fiber — Buildout Survey</option>
+            <option value="Pending Construction">Pending Construction</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Current Provider</label>
+          <select id="dProvider" class="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-white">
+            <option value="Unknown/New">Unknown/New</option>
+            <option value="Cox">Cox</option>
+            <option value="CenturyLink/Lumen">CenturyLink/Lumen</option>
+            <option value="T-Mobile 5G">T-Mobile 5G</option>
+            <option value="Verizon 5G">Verizon 5G</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Contract End Date</label>
+          <input id="dContractEnd" type="date" class="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-white" />
+        </div>
+        <div class="col-span-2">
+          <label class="block text-slate-400 mb-1">Owner / Decision-Maker</label>
+          <input id="dOwner" type="text" class="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-white" />
+        </div>
+      </div>
+
+      <!-- Notes -->
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Rep Notes / Next Steps</label>
+        <textarea id="dNotes" rows="4" class="w-full px-3 py-2 text-sm rounded-lg bg-slate-950 border border-slate-700 text-white"></textarea>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="saveDrawerBtn" class="px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white">Save Changes</button>
+      </div>
+    </aside>
   </div>
-  <table>
-    <thead><tr><th>Business</th><th>City</th><th>ZIP</th><th>Fiber / Stage</th><th>Worked</th></tr></thead>
-    <tbody id="rows"></tbody>
-  </table>
+
   <script>
-    const KEY = "az_b2b_pulse_v1";
-    let leads = JSON.parse(localStorage.getItem(KEY) || "[]");
-    const rowsEl = document.getElementById("rows");
-    const qEl = document.getElementById("q");
-    function save() { localStorage.setItem(KEY, JSON.stringify(leads)); render(); }
-    function render() {
-      const q = qEl.value.trim().toLowerCase();
-      const filtered = leads.filter(r => JSON.stringify(r).toLowerCase().includes(q));
-      rowsEl.innerHTML = filtered.map((r, i) => `<tr>
-        <td>${r.business_name || ""}</td><td>${r.city || ""}</td><td>${r.zip || ""}</td>
-        <td>${r.fiber_status || r.permit_stage || ""}</td>
-        <td><input type="checkbox" ${r.lead_worked === "Yes" ? "checked" : ""} onchange="toggle(${i}, this.checked)"></td>
-      </tr>`).join("");
+    const STORAGE_KEY = "az_b2b_pulse_v2";
+    const CSV_HEADERS = [
+      "id","business_name","dba_or_trade_name","lead_type","address","city","zip","is_storefront",
+      "source","filing_or_permit_date","entity_or_permit_id","permit_stage","target_open_date",
+      "gc_or_developer","owner_or_contact","phone","fiber_status","current_provider",
+      "contract_end_date","buyout_eligible","assigned_rep","call_attempted","door_knocked",
+      "lead_worked","site_survey_submitted","bridge_5g_coax_pitched","notes"
+    ];
+
+    const SAMPLE_LEADS = [
+      {
+        id: "AZ-2026-001", business_name: "Sonoran Brew Roasters LLC", dba_or_trade_name: "Sonoran Brew Coffee",
+        lead_type: "Opened Business", address: "15420 W Bell Rd Ste 104", city: "Surprise", zip: "85374",
+        is_storefront: "Yes", source: "Arizona Business Center", filing_or_permit_date: "2026-12-12",
+        entity_or_permit_id: "L24589102", permit_stage: "", target_open_date: "", gc_or_developer: "",
+        owner_or_contact: "Elena Morales", phone: "623-555-0148", fiber_status: "Fiber Live",
+        current_provider: "Cox", contract_end_date: "2027-02-15", buyout_eligible: "Yes",
+        assigned_rep: "Unassigned", call_attempted: "No", door_knocked: "No", lead_worked: "No",
+        site_survey_submitted: "No", bridge_5g_coax_pitched: "No",
+        notes: "New storefront in strip plaza; corner unit near Loop 303."
+      },
+      {
+        id: "AZ-2026-002", business_name: "Desert Spine & Wellness", dba_or_trade_name: "Desert Spine Clinic",
+        lead_type: "New Construction / TI", address: "9840 W Northern Ave Ste 210", city: "Glendale", zip: "85305",
+        is_storefront: "Yes", source: "City Permit Export", filing_or_permit_date: "2026-12-08",
+        entity_or_permit_id: "BLD2026-08421", permit_stage: "Active Permit", target_open_date: "2027-03-01",
+        gc_or_developer: "Southwest Commercial Builders", owner_or_contact: "Marcus Vance", phone: "602-555-0192",
+        fiber_status: "No Fiber — Buildout Survey", current_provider: "Unknown/New", contract_end_date: "",
+        buyout_eligible: "No", assigned_rep: "Unassigned", call_attempted: "No", door_knocked: "No",
+        lead_worked: "No", site_survey_submitted: "Yes", bridge_5g_coax_pitched: "No",
+        notes: "TI shell buildout; verify fiber conduit with GC."
+      },
+      {
+        id: "AZ-2026-003", business_name: "West Valley Auto Spa LLC", dba_or_trade_name: "West Valley Detailing",
+        lead_type: "New Construction / TI", address: "13650 W McDowell Rd", city: "Goodyear", zip: "85395",
+        is_storefront: "Yes", source: "Maricopa County Permits", filing_or_permit_date: "2026-12-10",
+        entity_or_permit_id: "PRM-2026-3319", permit_stage: "Final / C of O", target_open_date: "2027-01-15",
+        gc_or_developer: "Canyon Ridge Dev", owner_or_contact: "Devon Reed", phone: "623-555-0166",
+        fiber_status: "Coax / Fiber-Powered", current_provider: "Unknown/New", contract_end_date: "",
+        buyout_eligible: "No", assigned_rep: "Kevin", call_attempted: "Yes", door_knocked: "No",
+        lead_worked: "No", site_survey_submitted: "No", bridge_5g_coax_pitched: "Yes",
+        notes: "Pitched coax bridge for Day-1 POS & cameras."
+      },
+      {
+        id: "AZ-2026-004", business_name: "Cactus Peak Consulting LLC", dba_or_trade_name: "",
+        lead_type: "Opened Business", address: "10214 W Olive Ave", city: "Peoria", zip: "85345",
+        is_storefront: "No", source: "Arizona Business Center", filing_or_permit_date: "2026-12-14",
+        entity_or_permit_id: "L24599011", permit_stage: "", target_open_date: "", gc_or_developer: "",
+        owner_or_contact: "Jordan Hale", phone: "623-555-0131", fiber_status: "Coax / Fiber-Powered",
+        current_provider: "CenturyLink/Lumen", contract_end_date: "2027-01-30", buyout_eligible: "Yes",
+        assigned_rep: "Unassigned", call_attempted: "No", door_knocked: "No", lead_worked: "No",
+        site_survey_submitted: "No", bridge_5g_coax_pitched: "No",
+        notes: "Likely residential address — call before visiting."
+      },
+      {
+        id: "AZ-2026-005", business_name: "Mesa Dental Partners", dba_or_trade_name: "Red Mountain Dental",
+        lead_type: "New Construction / TI", address: "6420 E Superstition Springs Blvd", city: "Mesa", zip: "85206",
+        is_storefront: "Yes", source: "Mesa TI Permits", filing_or_permit_date: "2026-12-05",
+        entity_or_permit_id: "TI2026-1182", permit_stage: "In Review", target_open_date: "2027-04-15",
+        gc_or_developer: "Apex Medical Interiors", owner_or_contact: "Dr. Priya Nair", phone: "480-555-0184",
+        fiber_status: "No Fiber — Buildout Survey", current_provider: "Unknown/New", contract_end_date: "",
+        buyout_eligible: "No", assigned_rep: "Unassigned", call_attempted: "No", door_knocked: "No",
+        lead_worked: "No", site_survey_submitted: "No", bridge_5g_coax_pitched: "No",
+        notes: "Bundle with adjacent retail suites for fiber buildout."
+      }
+    ];
+
+    const DAILY_POOL = [
+      {
+        id: "AZ-D-101", business_name: "Agave Street Tacos LLC", dba_or_trade_name: "Agave Cocina",
+        lead_type: "Opened Business", address: "2815 N 75th Ave Ste 102", city: "Phoenix", zip: "85035",
+        is_storefront: "Yes", source: "Arizona Business Center", filing_or_permit_date: "2026-12-21",
+        entity_or_permit_id: "L24610022", permit_stage: "", target_open_date: "", gc_or_developer: "",
+        owner_or_contact: "Carlos Mendez", phone: "602-555-0177", fiber_status: "Fiber Live",
+        current_provider: "T-Mobile 5G", contract_end_date: "", buyout_eligible: "No",
+        assigned_rep: "Unassigned", call_attempted: "No", door_knocked: "No", lead_worked: "No",
+        site_survey_submitted: "No", bridge_5g_coax_pitched: "No", notes: "Daily pull — POS running on cellular hotspot."
+      }
+    ];
+
+    const WEEKLY_POOL = [
+      {
+        id: "AZ-W-201", business_name: "TBD Commercial Tenant (Union Hills)", dba_or_trade_name: "",
+        lead_type: "New Construction / TI", address: "8350 W Union Hills Dr", city: "Glendale", zip: "85308",
+        is_storefront: "Yes", source: "Phoenix Permits", filing_or_permit_date: "2026-12-18",
+        entity_or_permit_id: "BLD2026-09910", permit_stage: "In Review", target_open_date: "2027-05-01",
+        gc_or_developer: "Sunbelt Construction", owner_or_contact: "", phone: "",
+        fiber_status: "No Fiber — Buildout Survey", current_provider: "Unknown/New", contract_end_date: "",
+        buyout_eligible: "No", assigned_rep: "Unassigned", call_attempted: "No", door_knocked: "No",
+        lead_worked: "No", site_survey_submitted: "No", bridge_5g_coax_pitched: "No", notes: "Weekly pull — 3-suite retail shell."
+      }
+    ];
+
+    let leads = [];
+    let selectedType = "all";
+    let viewMode = "table";
+    let selectedIds = new Set();
+    let activeLeadId = null;
+
+    function loadData() {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        try { leads = JSON.parse(saved); } catch { leads = [...SAMPLE_LEADS]; }
+      } else {
+        leads = JSON.parse(JSON.stringify(SAMPLE_LEADS));
+      }
     }
-    window.toggle = (i, checked) => { leads[i].lead_worked = checked ? "Yes" : "No"; save(); };
-    qEl.addEventListener("input", render);
-    document.getElementById("csvFile").addEventListener("change", async (e) => {
-      const text = await e.target.files[0].text();
-      const [headerLine, ...lines] = text.split(/\r?\n/).filter(Boolean);
-      const headers = headerLine.split(",").map(h => h.trim());
-      const parsed = lines.map(line => {
-        const vals = line.match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g) || [];
-        return Object.fromEntries(headers.map((h, idx) => [h, (vals[idx] || "").replace(/^"|"$/g, "")]));
+
+    function saveData(msg) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(leads));
+      if (msg) document.getElementById("statusMsg").textContent = msg;
+      populateFilterDropdowns();
+      render();
+    }
+
+    function populateFilterDropdowns() {
+      const fill = (id, label, values) => {
+        const el = document.getElementById(id);
+        const cur = el.value;
+        el.innerHTML = `<option value="">${label}</option>` + [...new Set(values.filter(Boolean))].sort()
+          .map(v => `<option value="${escapeAttr(v)}">${escapeHtml(v)}</option>`).join("");
+        el.value = cur;
+      };
+      fill("cityFilter", "All Cities", leads.map(l => l.city));
+      fill("zipFilter", "All ZIPs", leads.map(l => l.zip));
+      fill("repFilter", "All Reps", leads.map(l => l.assigned_rep || "Unassigned"));
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+    function escapeAttr(s) { return escapeHtml(s); }
+
+    function fiberBadge(status) {
+      if (status === "Fiber Live") return "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30";
+      if (status === "Coax / Fiber-Powered") return "bg-sky-500/20 text-sky-300 border border-sky-500/30";
+      if (status === "No Fiber — Buildout Survey") return "bg-rose-500/20 text-rose-300 border border-rose-500/30";
+      return "bg-amber-500/20 text-amber-300 border border-amber-500/30";
+    }
+
+    function getFiltered() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const city = document.getElementById("cityFilter").value;
+      const zip = document.getElementById("zipFilter").value;
+      const rep = document.getElementById("repFilter").value;
+      const stage = document.getElementById("stageFilter").value;
+      const sfOnly = document.getElementById("storefrontOnly").checked;
+      const nfOnly = document.getElementById("noFiberOnly").checked;
+      const boOnly = document.getElementById("buyoutOnly").checked;
+
+      return leads.filter(l => {
+        if (selectedType !== "all" && l.lead_type !== selectedType) return false;
+        if (city && l.city !== city) return false;
+        if (zip && l.zip !== zip) return false;
+        if (rep && (l.assigned_rep || "Unassigned") !== rep) return false;
+        if (stage && l.permit_stage !== stage) return false;
+        if (sfOnly && l.is_storefront !== "Yes") return false;
+        if (nfOnly && l.fiber_status !== "No Fiber — Buildout Survey" && l.fiber_status !== "Pending Construction") return false;
+        if (boOnly && l.buyout_eligible !== "Yes") return false;
+        if (q && !JSON.stringify(l).toLowerCase().includes(q)) return false;
+        return true;
       });
-      leads = parsed; save();
+    }
+
+    function updateKPIs() {
+      document.getElementById("kpiTotal").textContent = leads.length;
+      document.getElementById("kpiStorefronts").textContent = leads.filter(l => l.is_storefront === "Yes").length;
+      document.getElementById("kpiConstruction").textContent = leads.filter(l => l.lead_type === "New Construction / TI").length;
+      document.getElementById("kpiNoFiber").textContent = leads.filter(l => l.fiber_status === "No Fiber — Buildout Survey" || l.fiber_status === "Pending Construction").length;
+      document.getElementById("kpiBuyout").textContent = leads.filter(l => l.buyout_eligible === "Yes").length;
+    }
+
+    function updateRouteBar() {
+      const bar = document.getElementById("routeBar");
+      const count = selectedIds.size;
+      document.getElementById("routeCount").textContent = count;
+      bar.classList.toggle("hidden", count < 2);
+    }
+
+    function render() {
+      updateKPIs();
+      updateRouteBar();
+      const filtered = getFiltered();
+
+      const tbody = document.getElementById("tableBody");
+      tbody.innerHTML = filtered.map(l => {
+        const checkedRoute = selectedIds.has(l.id) ? "checked" : "";
+        const fullAddr = [l.address, l.city, "AZ", l.zip].filter(Boolean).join(", ");
+        return `<tr class="hover:bg-slate-800/40 transition">
+          <td class="p-3 no-print"><input type="checkbox" ${checkedRoute} onchange="toggleRoute('${escapeAttr(l.id)}', this.checked)" class="accent-sky-500" /></td>
+          <td class="p-3">
+            <div class="font-semibold text-white">${escapeHtml(l.business_name)}</div>
+            <div class="text-xs text-slate-400">${escapeHtml(fullAddr)}</div>
+            ${l.is_storefront === "No" ? `<span class="badge bg-slate-800 text-slate-400 mt-1">Home / Agent</span>` : ""}
+          </td>
+          <td class="p-3">
+            <div class="text-xs font-medium text-slate-200">${escapeHtml(l.lead_type)}</div>
+            ${l.permit_stage ? `<span class="badge bg-amber-500/15 text-amber-300 mt-1">${escapeHtml(l.permit_stage)}</span>` : ""}
+          </td>
+          <td class="p-3"><span class="badge ${fiberBadge(l.fiber_status)}">${escapeHtml(l.fiber_status)}</span></td>
+          <td class="p-3 text-xs">
+            <div class="text-slate-200">${escapeHtml(l.current_provider || "Unknown/New")}</div>
+            ${l.buyout_eligible === "Yes" ? `<span class="badge bg-emerald-500/20 text-emerald-300 mt-1">Buyout Eligible</span>` : ""}
+          </td>
+          <td class="p-3 text-xs text-slate-300">${escapeHtml(l.assigned_rep || "Unassigned")}</td>
+          <td class="p-3 text-center"><input type="checkbox" ${l.call_attempted === "Yes" ? "checked" : ""} onchange="toggleField('${escapeAttr(l.id)}','call_attempted',this.checked)" class="accent-sky-500" /></td>
+          <td class="p-3 text-center"><input type="checkbox" ${l.door_knocked === "Yes" ? "checked" : ""} onchange="toggleField('${escapeAttr(l.id)}','door_knocked',this.checked)" class="accent-sky-500" /></td>
+          <td class="p-3 text-center"><input type="checkbox" ${l.site_survey_submitted === "Yes" ? "checked" : ""} onchange="toggleField('${escapeAttr(l.id)}','site_survey_submitted',this.checked)" class="accent-rose-500" /></td>
+          <td class="p-3 text-center"><input type="checkbox" ${l.lead_worked === "Yes" ? "checked" : ""} onchange="toggleField('${escapeAttr(l.id)}','lead_worked',this.checked)" class="accent-emerald-500" /></td>
+          <td class="p-3 text-right no-print">
+            <button onclick="openDrawer('${escapeAttr(l.id)}')" class="px-2.5 py-1 text-xs font-semibold rounded bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700">Open</button>
+          </td>
+        </tr>`;
+      }).join("") || `<tr><td colspan="11" class="p-8 text-center text-slate-500 text-sm">No leads match your current filters.</td></tr>`;
+
+      const cards = document.getElementById("cardsView");
+      cards.innerHTML = filtered.map(l => {
+        const checkedRoute = selectedIds.has(l.id) ? "checked" : "";
+        const fullAddr = [l.address, l.city, "AZ", l.zip].filter(Boolean).join(", ");
+        const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddr)}`;
+        return `<article class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
+          <div class="space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-start gap-2">
+                <input type="checkbox" ${checkedRoute} onchange="toggleRoute('${escapeAttr(l.id)}', this.checked)" class="mt-1 accent-sky-500 no-print" />
+                <div>
+                  <h3 class="font-bold text-white leading-tight">${escapeHtml(l.business_name)}</h3>
+                  <p class="text-xs text-slate-400 mt-0.5">${escapeHtml(fullAddr)}</p>
+                </div>
+              </div>
+              <span class="badge ${fiberBadge(l.fiber_status)}">${escapeHtml(l.fiber_status)}</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <span class="badge bg-slate-800 text-slate-300">${escapeHtml(l.lead_type)}</span>
+              ${l.permit_stage ? `<span class="badge bg-amber-500/15 text-amber-300">${escapeHtml(l.permit_stage)}</span>` : ""}
+              ${l.buyout_eligible === "Yes" ? `<span class="badge bg-emerald-500/20 text-emerald-300">Buyout Eligible</span>` : ""}
+            </div>
+            ${l.gc_or_developer ? `<div class="text-xs text-slate-400">GC: <span class="text-slate-200">${escapeHtml(l.gc_or_developer)}</span></div>` : ""}
+            ${l.notes ? `<p class="text-xs text-slate-300 bg-slate-950 rounded-lg p-2 border border-slate-800">${escapeHtml(l.notes)}</p>` : ""}
+          </div>
+          <div class="flex items-center gap-2 pt-2 border-t border-slate-800 no-print">
+            <a href="${mapsUrl}" target="_blank" rel="noopener" class="flex-1 text-center px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 text-white">Maps</a>
+            <button onclick="openDrawer('${escapeAttr(l.id)}')" class="flex-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Worksheet</button>
+          </div>
+        </article>`;
+      }).join("");
+    }
+
+    window.toggleField = (id, field, checked) => {
+      const lead = leads.find(l => l.id === id);
+      if (!lead) return;
+      lead[field] = checked ? "Yes" : "No";
+      saveData(`Updated ${lead.business_name}.`);
+    };
+
+    window.toggleRoute = (id, checked) => {
+      if (checked) selectedIds.add(id); else selectedIds.delete(id);
+      updateRouteBar();
+    };
+
+    window.openDrawer = (id) => {
+      const l = leads.find(x => x.id === id);
+      if (!l) return;
+      activeLeadId = id;
+      const fullAddr = [l.address, l.city, "AZ", l.zip].filter(Boolean).join(", ");
+      document.getElementById("dId").textContent = l.id;
+      document.getElementById("dName").textContent = l.business_name;
+      document.getElementById("dAddress").textContent = fullAddr;
+      document.getElementById("dMapsLink").href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddr)}`;
+      document.getElementById("dCallLink").href = l.phone ? `tel:${l.phone}` : "#";
+      document.getElementById("dCallAttempted").checked = l.call_attempted === "Yes";
+      document.getElementById("dDoorKnocked").checked = l.door_knocked === "Yes";
+      document.getElementById("dLeadWorked").checked = l.lead_worked === "Yes";
+      document.getElementById("dBuyoutEligible").checked = l.buyout_eligible === "Yes";
+      document.getElementById("dSurveySubmitted").checked = l.site_survey_submitted === "Yes";
+      document.getElementById("dBridgePitched").checked = l.bridge_5g_coax_pitched === "Yes";
+      document.getElementById("dPermitStage").value = l.permit_stage || "";
+      document.getElementById("dTargetOpen").value = l.target_open_date || "";
+      document.getElementById("dGc").value = l.gc_or_developer || "";
+      document.getElementById("dRep").value = l.assigned_rep || "Unassigned";
+      document.getElementById("dFiberStatus").value = l.fiber_status || "Coax / Fiber-Powered";
+      document.getElementById("dProvider").value = l.current_provider || "Unknown/New";
+      document.getElementById("dContractEnd").value = l.contract_end_date || "";
+      document.getElementById("dOwner").value = l.owner_or_contact || "";
+      document.getElementById("dNotes").value = l.notes || "";
+      document.getElementById("drawerBackdrop").classList.remove("hidden");
+    };
+
+    document.getElementById("closeDrawerBtn").onclick = () => document.getElementById("drawerBackdrop").classList.add("hidden");
+    document.getElementById("drawerBackdrop").onclick = (e) => {
+      if (e.target.id === "drawerBackdrop") document.getElementById("drawerBackdrop").classList.add("hidden");
+    };
+
+    document.getElementById("saveDrawerBtn").onclick = () => {
+      const l = leads.find(x => x.id === activeLeadId);
+      if (!l) return;
+      l.call_attempted = document.getElementById("dCallAttempted").checked ? "Yes" : "No";
+      l.door_knocked = document.getElementById("dDoorKnocked").checked ? "Yes" : "No";
+      l.lead_worked = document.getElementById("dLeadWorked").checked ? "Yes" : "No";
+      l.buyout_eligible = document.getElementById("dBuyoutEligible").checked ? "Yes" : "No";
+      l.site_survey_submitted = document.getElementById("dSurveySubmitted").checked ? "Yes" : "No";
+      l.bridge_5g_coax_pitched = document.getElementById("dBridgePitched").checked ? "Yes" : "No";
+      l.permit_stage = document.getElementById("dPermitStage").value;
+      l.target_open_date = document.getElementById("dTargetOpen").value;
+      l.gc_or_developer = document.getElementById("dGc").value.trim();
+      l.assigned_rep = document.getElementById("dRep").value.trim() || "Unassigned";
+      l.fiber_status = document.getElementById("dFiberStatus").value;
+      l.current_provider = document.getElementById("dProvider").value;
+      l.contract_end_date = document.getElementById("dContractEnd").value;
+      l.owner_or_contact = document.getElementById("dOwner").value.trim();
+      l.notes = document.getElementById("dNotes").value.trim();
+      document.getElementById("drawerBackdrop").classList.add("hidden");
+      saveData(`Saved worksheet for ${l.business_name}.`);
+    };
+
+    // View & filter bindings
+    document.querySelectorAll(".type-pill").forEach(btn => {
+      btn.onclick = () => {
+        selectedType = btn.dataset.type;
+        document.querySelectorAll(".type-pill").forEach(b => {
+          b.classList.remove("bg-sky-600", "text-white");
+          b.classList.add("text-slate-400");
+        });
+        btn.classList.add("bg-sky-600", "text-white");
+        btn.classList.remove("text-slate-400");
+        render();
+      };
     });
-    document.getElementById("exportBtn").addEventListener("click", () => {
-      const blob = new Blob([JSON.stringify(leads, null, 2)], { type: "application/json" });
-      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "az_b2b_pulse_backup.json"; a.click();
+
+    ["searchInput","cityFilter","zipFilter","repFilter","stageFilter","storefrontOnly","noFiberOnly","buyoutOnly"]
+      .forEach(id => document.getElementById(id).addEventListener("input", render));
+
+    document.getElementById("viewTableBtn").onclick = () => {
+      viewMode = "table";
+      document.getElementById("tableView").classList.remove("hidden");
+      document.getElementById("cardsView").classList.add("hidden");
+      document.getElementById("viewTableBtn").className = "px-3 py-1 text-xs font-semibold rounded-md bg-slate-700 text-white";
+      document.getElementById("viewCardsBtn").className = "px-3 py-1 text-xs font-semibold rounded-md text-slate-400 hover:text-white";
+    };
+
+    document.getElementById("viewCardsBtn").onclick = () => {
+      viewMode = "cards";
+      document.getElementById("tableView").classList.add("hidden");
+      document.getElementById("cardsView").classList.remove("hidden");
+      document.getElementById("viewCardsBtn").className = "px-3 py-1 text-xs font-semibold rounded-md bg-slate-700 text-white";
+      document.getElementById("viewTableBtn").className = "px-3 py-1 text-xs font-semibold rounded-md text-slate-400 hover:text-white";
+    };
+
+    // Route Builder
+    document.getElementById("launchRouteBtn").onclick = () => {
+      const stops = leads.filter(l => selectedIds.has(l.id))
+        .map(l => [l.address, l.city, "AZ", l.zip].filter(Boolean).join(", "));
+      if (stops.length < 2) return;
+      const url = "https://www.google.com/maps/dir/" + stops.map(encodeURIComponent).join("/");
+      window.open(url, "_blank", "noopener");
+    };
+    document.getElementById("clearRouteBtn").onclick = () => { selectedIds.clear(); render(); };
+
+    // Daily / Weekly simulated pull
+    function mergeLeads(incoming, label) {
+      let added = 0;
+      incoming.forEach(item => {
+        if (!leads.some(x => x.id === item.id)) {
+          leads.unshift(JSON.parse(JSON.stringify(item)));
+          added++;
+        }
+      });
+      saveData(added ? `${label}: added ${added} new lead(s).` : `${label}: no new leads to add.`);
+    }
+    document.getElementById("refreshDailyBtn").onclick = () => mergeLeads(DAILY_POOL, "Daily Pull");
+    document.getElementById("refreshWeeklyBtn").onclick = () => mergeLeads(WEEKLY_POOL, "Weekly Pull");
+
+    // Robust CSV parser & importer
+    function parseCSV(text) {
+      const rows = [];
+      let row = [], cell = "", inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i], next = text[i + 1];
+        if (ch === '"' && inQuotes && next === '"') { cell += '"'; i++; }
+        else if (ch === '"') { inQuotes = !inQuotes; }
+        else if (ch === "," && !inQuotes) { row.push(cell); cell = ""; }
+        else if ((ch === "\n" || ch === "\r") && !inQuotes) {
+          if (ch === "\r" && next === "\n") i++;
+          row.push(cell); cell = "";
+          if (row.some(c => c.trim() !== "")) rows.push(row);
+          row = [];
+        } else { cell += ch; }
+      }
+      if (cell.length || row.length) { row.push(cell); rows.push(row); }
+      return rows;
+    }
+
+    document.getElementById("csvImportInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const text = await file.text();
+      const rows = parseCSV(text);
+      if (rows.length < 2) return;
+      const headers = rows[0].map(h => h.trim().replace(/^\uFEFF/, ""));
+      let added = 0, updated = 0;
+      rows.slice(1).forEach(r => {
+        const obj = {};
+        headers.forEach((h, idx) => obj[h] = (r[idx] || "").trim());
+        if (!obj.id && !obj.business_name) return;
+        const existing = leads.find(x => x.id === obj.id);
+        if (existing) {
+          // Preserve rep notes and checkboxes on re-import
+          CSV_HEADERS.forEach(h => {
+            if (!["notes","call_attempted","door_knocked","lead_worked","site_survey_submitted","bridge_5g_coax_pitched"].includes(h) && obj[h]) {
+              existing[h] = obj[h];
+            }
+          });
+          updated++;
+        } else {
+          leads.unshift(obj);
+          added++;
+        }
+      });
+      e.target.value = "";
+      saveData(`CSV imported: ${added} added, ${updated} updated (notes preserved).`);
     });
+
+    // Export CSV
+    document.getElementById("exportCsvBtn").onclick = () => {
+      const escapeCsv = v => {
+        const s = String(v ?? "");
+        return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const lines = [CSV_HEADERS.join(",")];
+      leads.forEach(l => lines.push(CSV_HEADERS.map(h => escapeCsv(l[h])).join(",")));
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "az_b2b_pulse_leads_export.csv";
+      a.click();
+    };
+
+    document.getElementById("resetDemoBtn").onclick = () => {
+      leads = JSON.parse(JSON.stringify(SAMPLE_LEADS));
+      selectedIds.clear();
+      saveData("Sample data restored.");
+    };
+
+    loadData();
+    populateFilterDropdowns();
     render();
   </script>
 </body>
