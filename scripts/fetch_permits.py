@@ -24,6 +24,12 @@ DATA_FILE = "data/leads.csv"
 
 POINT_RE = re.compile(r"^\s*POINT\s*\(", re.IGNORECASE)
 
+SKIP_KEYWORDS = (
+    "solar panel", "roof replacement", "ses replacement",
+    "storage racks", "city of mesa", "multifamily",
+    "electrical", "panel upgrade", "demolition",
+)
+
 
 def map_stage(raw_status, cofo_date=""):
     if cofo_date:
@@ -115,6 +121,12 @@ def main():
         raw_status = pick("status", "permit_status", "stage")
         notes_scope = pick("description_of_work", "short_notes", "description", "work_description", "scope")
         raw_biz = pick("business_name", "application_name", "tenant", "dba", "project_name")
+
+        # Skip non-door-knock maintenance, utility, municipal, and multifamily entries
+        check_text = f"{raw_biz} {notes_scope}".lower()
+        if any(k in check_text for k in SKIP_KEYWORDS):
+            skipped += 1
+            continue
 
         stage = map_stage(raw_status, cofo_date)
         desc_lower = f"{notes_scope} {pick('type_of_work')}".lower()
