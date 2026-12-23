@@ -5,11 +5,18 @@ import re
 import urllib.request
 
 CSV_HEADERS = [
-    "id","business_name","dba_or_trade_name","lead_type","address","city","zip","is_storefront",
-    "source","filing_or_permit_date","entity_or_permit_id","permit_stage","target_open_date",
-    "gc_or_developer","owner_or_contact","phone","fiber_status","current_provider",
-    "contract_end_date","buyout_eligible","assigned_rep","call_attempted","door_knocked",
-    "lead_worked","site_survey_submitted","bridge_5g_coax_pitched","notes"
+    "id", "business_name", "dba_or_trade_name", "lead_type", "address", "city", "zip",
+    "is_storefront", "source", "filing_or_permit_date", "entity_or_permit_id", "permit_stage",
+    "target_open_date", "gc_or_developer", "owner_or_contact", "phone", "fiber_status",
+    "current_provider", "contract_end_date", "buyout_eligible", "assigned_rep",
+    "call_attempted", "door_knocked", "lead_worked", "site_survey_submitted",
+    "bridge_5g_coax_pitched", "notes",
+]
+
+PRESERVED_FIELDS = [
+    "assigned_rep", "call_attempted", "door_knocked", "lead_worked",
+    "site_survey_submitted", "bridge_5g_coax_pitched", "current_provider",
+    "contract_end_date", "buyout_eligible", "notes",
 ]
 
 FEED_URL = os.environ.get("PERMIT_CSV_URL", "").strip()
@@ -17,8 +24,11 @@ DATA_FILE = "data/leads.csv"
 
 RESIDENTIAL_NOISE = (
     "single family", "sfr", "pool", "spa", "solar", "photovoltaic",
-    "roof", "patio", "fence", "wall", "garage", "casita", "shed", "res remodel"
+    "roof", "patio", "fence", "wall", "garage", "casita", "shed", "res remodel",
 )
+
+POINT_RE = re.compile(r"^\s*POINT\s*\(", re.IGNORECASE)
+
 
 def map_stage(raw_status):
     s = (raw_status or "").lower()
@@ -28,9 +38,15 @@ def map_stage(raw_status):
         return "Active Permit"
     return "In Review"
 
+
 def clean_zip(z):
     m = re.search(r"\b(\d{5})\b", str(z or ""))
     return m.group(1) if m else ""
+
+
+def is_point_string(val):
+    return bool(POINT_RE.match(str(val or "")))
+
 
 def load_existing():
     existing = {}
@@ -38,9 +54,11 @@ def load_existing():
         return existing
     with open(DATA_FILE, mode="r", encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
-            if row.get("id"):
-                existing[row["id"]] = row
+            lead_id = (row.get("id") or "").strip()
+            if lead_id:
+                existing[lead_id] = {h: (row.get(h) or "").strip() for h in CSV_HEADERS}
     return existing
+
 
 def main():
     if not FEED_URL:
@@ -53,23 +71,25 @@ def main():
 
     existing = load_existing()
     reader = csv.DictReader(io.StringIO(text))
-    added, updated = 0, 0
+    added, updated, skipped_coords = 0, 0, 0
 
     for raw in reader:
-        desc = " ".join([
-            str(raw.get(k, "")) for k in raw.keys()
-            if any(w in k.lower() for w in ("desc", "scope", "type", "class", "work", "permit_type"))
-        ]).lower()
-
-        if any(noise in desc for noise in RESIDENTIAL_NOISE) and "commercial" not in desc and "tenant" not in desc:
-            continue
+        normalized = {str(k).lower().strip(): ("" if v is None else str(v).strip()) for k, v in raw.items() if k}
 
         def pick(*candidates):
             for c in candidates:
-                for k, v in raw.items():
-                    if k.lower().strip() == c.lower() and v:
-                        return str(v).strip()
+                val = normalized.get(c.lower(), "")
+                if val:
+                    return val
             return ""
+
+        desc = " ".join(
+            v for k, v in normalized.items()
+            if any(w in k for w in ("desc", "scope", "type", "class", "work", "permit_type")) and v
+        ).lower()
+
+        if any(noise in desc for noise in RESIDENTIAL_NOISE) and "commercial" not in desc and "tenant" not in desc:
+            continue
 
         permit_id = pick("permit_number", "permit_no", "permitnum", "permit_id", "record_id", "case_number")
         if not permit_id:
@@ -77,10 +97,13 @@ def main():
 
         lead_id = f"PRM-{permit_id}"
         raw_addr = pick("address", "street_address", "site_address", "location", "full_address")
-        # Strip WKT POINT strings like "POINT (-111.835 33.404)"
-        is_coords = bool(re.match(r"^\s*POINT\s*\(", raw_addr, re.I))
-        address = "" if is_coords else raw_addr
+        raw_biz = pick("business_name", "tenant", "dba", "project_name")
 
+        if is_point_string(raw_addr) or is_point_string(raw_biz):
+            skipped_coords += 1
+            continue
+
+        address = raw_addr
         city = (pick("city", "municipality") or "Mesa").title()
         zip_code = clean_zip(pick("zip", "zip_code", "postal_code"))
         applicant = pick("contractor", "applicant", "company", "gc_name", "developer")
@@ -91,29 +114,34 @@ def main():
         stage = map_stage(raw_status)
         fiber = "No Fiber — Buildout Survey" if any(w in desc for w in ("new", "shell", "ground")) else "Pending Construction"
 
-        biz_name = pick("business_name", "tenant", "dba", "project_name")
-        if not biz_name:
-            if not address:
-                continue  # Skip coordinate-only / nameless rows
+        if raw_biz:
+            biz_name = raw_biz
+        elif address:
             biz_name = f"TBD Commercial Tenant ({address})"
-
-        if is_coords and raw_addr:
-            notes_scope = f"{notes_scope} | Coords: {raw_addr}".strip(" |")
+        else:
+            continue
 
         if lead_id in existing:
+            row = existing[lead_id]
             if stage:
-                existing[lead_id]["permit_stage"] = stage
-            if address and not existing[lead_id].get("address"):
-                existing[lead_id]["address"] = address
+                row["permit_stage"] = stage
+            if raw_date and not row.get("filing_or_permit_date"):
+                row["filing_or_permit_date"] = raw_date
+            if address and not row.get("address"):
+                row["address"] = address
+            if zip_code and not row.get("zip"):
+                row["zip"] = zip_code
+            if applicant and not row.get("gc_or_developer"):
+                row["gc_or_developer"] = applicant
             updated += 1
         else:
-            existing[lead_id] = {
+            new_row = {
                 "id": lead_id,
                 "business_name": biz_name,
                 "dba_or_trade_name": "",
                 "lead_type": "New Construction / TI",
                 "address": address,
-                "city": city.title(),
+                "city": city,
                 "zip": zip_code,
                 "is_storefront": "Yes",
                 "source": "City Permit Feed",
@@ -136,6 +164,9 @@ def main():
                 "bridge_5g_coax_pitched": "No",
                 "notes": notes_scope[:240],
             }
+            for field in PRESERVED_FIELDS:
+                new_row.setdefault(field, "")
+            existing[lead_id] = new_row
             added += 1
 
     os.makedirs("data", exist_ok=True)
@@ -145,7 +176,11 @@ def main():
         for row in existing.values():
             writer.writerow({h: row.get(h, "") for h in CSV_HEADERS})
 
-    print(f"Done: {added} added, {updated} updated. Total rows: {len(existing)}")
+    print(
+        f"Done: {added} added, {updated} updated, {skipped_coords} coordinate rows skipped. "
+        f"Total rows: {len(existing)}"
+    )
+
 
 if __name__ == "__main__":
     main()
