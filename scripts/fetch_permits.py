@@ -27,21 +27,25 @@ DATA_FILE = "data/leads.csv"
 MANUAL_FILE = "data/manual_leads.csv"
 STEP_SUMMARY_FILE = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
 PRUNE_EXISTING = os.environ.get("PRUNE_EXISTING", "true").strip().lower() in ("1", "true", "yes")
+DROP_SAMPLE_ROWS = os.environ.get("DROP_SAMPLE_ROWS", "true").strip().lower() in ("1", "true", "yes")
 
 POINT_RE = re.compile(r"^\s*POINT\s*\(", re.IGNORECASE)
 AZ_ZIP_RE = re.compile(r"\b(85\d{3}|86\d{3})\b")
 ID_PREFIX_RE = re.compile(r"^(?:PRM|MESA|CITY|TMPE|PHX)-", re.IGNORECASE)
+STANDALONE_FA_RE = re.compile(r"^\s*FA\s*$", re.IGNORECASE)
 
 SKIP_KEYWORDS = (
     "solar panel", "maintenence", "maintenance", "roof replacement",
-    "ses replacement", "storage racks", "city of mesa", "multifamily",
+    "rooftop unit", "direct replacement", "ses replacement", "400a ses",
+    "storage racks", "supply rack", "city of mesa", "multifamily",
     "apartment", "apartments", "electrical", "panel upgrade", "demolition",
-    "fire alarm", "fire suppression", "hood fire", "backflow",
+    "demo only", "fire alarm", "fire suppression", "hood fire", "backflow",
     "gas line", "power shutdown", "temp power", "temporary power",
     "construction trailer", "paving", "washer", "dryer",
     "duplicate certificate", "funeral", "uninstall", "playground",
-    "shade structure", "park", "rail expansion", "ammo testing",
-    "propane tank", "water line", "cul de sac",
+    "shade structure", "park renovation", "parking lot", "rail expansion",
+    "ammo testing", "propane tank", "water line", "cul de sac",
+    "warmer combo", "install fp", "data center",
 )
 
 PLACEHOLDER_SCOPES = {"", "n/a", "na", "none", "tbd", "null"}
@@ -74,10 +78,15 @@ def clean_az_zip(z):
 
 
 def clean_unit(u):
-    s = str(u or "").strip()
+    s = str(u or "").strip().rstrip("+")
     if s.endswith(".0"):
         s = s[:-2]
     return s
+
+
+def clean_biz_name(name):
+    s = re.sub(r"\*+", "", str(name or "")).strip()
+    return re.sub(r"\s+", " ", s)
 
 
 def slug_code(label):
@@ -93,7 +102,11 @@ def canonical_key(lead_id, address="", permit_id=""):
     return f"ADDR:{norm_addr}|PID:{(permit_id or '').strip().upper()}"
 
 
-def is_noise_text(text):
+def is_noise_text(text, biz_name=""):
+    if STANDALONE_FA_RE.match(biz_name or ""):
+        return True
+    if DROP_SAMPLE_ROWS and (biz_name or "").strip().lower().startswith("sample "):
+        return True
     t = (text or "").lower()
     return any(k in t for k in SKIP_KEYWORDS)
 
@@ -102,7 +115,7 @@ def fetch_csv_text(url, retries=3, backoff=2):
     last_err = None
     for attempt in range(1, retries + 1):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "AZ-B2B-Pulse/1.3"})
+            req = urllib.request.Request(url, headers={"User-Agent": "AZ-B2B-Pulse/1.4"})
             with urllib.request.urlopen(req, timeout=30) as resp:
                 return resp.read().decode("utf-8-sig", errors="replace")
         except (urllib.error.URLError, TimeoutError, OSError) as err:
@@ -123,8 +136,8 @@ def load_csv_rows(path):
                 continue
             cleaned = {h: (row.get(h) or "").strip() for h in CSV_HEADERS}
             cleaned["zip"] = clean_az_zip(cleaned.get("zip", ""))
+            cleaned["business_name"] = clean_biz_name(cleaned.get("business_name", ""))
             key = canonical_key(lead_id, cleaned.get("address", ""), cleaned.get("entity_or_permit_id", ""))
-            # Prefer namespaced/newer IDs over legacy PRM- duplicates
             if key not in rows or (rows[key]["id"].startswith("PRM-") and not lead_id.startswith("PRM-")):
                 rows[key] = cleaned
     return rows
@@ -173,11 +186,12 @@ def main():
         kept = {}
         for key, row in existing.items():
             lead_id = row.get("id", "")
+            biz_name = row.get("business_name", "")
             if lead_id.startswith(("PRM-TEST-", "ACC-L", "MAN-")):
                 kept[key] = row
                 continue
-            combined = f"{row.get('business_name', '')} {row.get('notes', '')} {row.get('address', '')}"
-            if POINT_RE.match(row.get("address", "")) or is_noise_text(combined):
+            combined = f"{biz_name} {row.get('notes', '')} {row.get('address', '')}"
+            if POINT_RE.match(row.get("address", "")) or is_noise_text(combined, biz_name):
                 pruned += 1
                 continue
             kept[key] = row
@@ -230,8 +244,14 @@ def main():
                     continue
 
                 unit = clean_unit(pick("unit_num"))
-                if unit and not re.search(rf"\b(ste|suite|unit|#)\s*{re.escape(unit)}\b", address, re.I):
-                    address = f"{address} Ste {unit}"
+                if unit:
+                    has_unit = re.search(
+                        rf"(?:\b(?:ste|suite|unit|#)\s*{re.escape(unit)}\b|\s+{re.escape(unit)}\+?$)",
+                        address,
+                        re.I,
+                    )
+                    if not has_unit:
+                        address = f"{address} Ste {unit}"
 
                 lead_id = f"{code}-{permit_id}"
                 key = canonical_key(lead_id, address, permit_id)
@@ -245,13 +265,13 @@ def main():
                 raw_status = pick("status", "permit_status", "stage")
                 type_of_work = pick("type_of_work")
                 notes_scope = pick("description_of_work", "short_notes", "description", "work_description", "scope")
-                raw_biz = pick("business_name", "application_name", "tenant", "dba", "project_name")
+                raw_biz = clean_biz_name(pick("business_name", "application_name", "tenant", "dba", "project_name"))
 
                 if notes_scope.lower() in PLACEHOLDER_SCOPES and not contractor and not raw_biz:
                     skipped += 1
                     continue
 
-                if is_noise_text(f"{raw_biz} {notes_scope} {type_of_work}"):
+                if is_noise_text(f"{raw_biz} {notes_scope} {type_of_work}", raw_biz):
                     skipped += 1
                     continue
 
@@ -268,6 +288,7 @@ def main():
                 if key in existing:
                     row = existing[key]
                     row["id"] = lead_id
+                    row["business_name"] = biz_name
                     row["lead_type"] = lead_type
                     if stage:
                         row["permit_stage"] = stage
