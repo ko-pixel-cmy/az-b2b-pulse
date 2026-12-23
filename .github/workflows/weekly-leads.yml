@@ -2,8 +2,7 @@ name: Weekly AZ Permit Refresh
 
 on:
   schedule:
-    # Runs every Sunday at 11:00 PM MST (6:00 AM UTC Monday)
-    - cron: '0 6 * * 1'
+    - cron: "0 6 * * 1" # Sundays 11:00 PM MST
   workflow_dispatch:
 
 permissions:
@@ -14,12 +13,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: "3.13"
 
       - name: Fetch and clean permit CSV
         env:
@@ -28,8 +27,12 @@ jobs:
 
       - name: Commit updated leads.csv
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/leads.csv
-          git diff --cached --quiet || git commit -m "chore: weekly automated permit refresh"
-          git push
+          if [ -n "$(git status --porcelain data/leads.csv)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/leads.csv
+            git commit -m "chore: weekly AZ permit refresh"
+            git push
+          else
+            echo "No changes to data/leads.csv"
+          fi
