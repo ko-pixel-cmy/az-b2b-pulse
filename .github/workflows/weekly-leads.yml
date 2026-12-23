@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: weekly-leads-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   fetch-permits:
     runs-on: ubuntu-latest
@@ -23,6 +27,7 @@ jobs:
       - name: Fetch and clean permit CSV
         env:
           PERMIT_CSV_URL: ${{ secrets.PERMIT_CSV_URL }}
+          PERMIT_CSV_URLS: ${{ secrets.PERMIT_CSV_URLS }}
         run: python scripts/fetch_permits.py
 
       - name: Commit updated leads.csv
