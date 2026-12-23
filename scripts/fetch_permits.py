@@ -22,17 +22,14 @@ PRESERVED_FIELDS = [
 FEED_URL = os.environ.get("PERMIT_CSV_URL", "").strip()
 DATA_FILE = "data/leads.csv"
 
-RESIDENTIAL_NOISE = (
-    "single family", "sfr", "pool", "spa", "solar", "photovoltaic",
-    "roof", "patio", "fence", "wall", "garage", "casita", "shed", "res remodel",
-)
-
 POINT_RE = re.compile(r"^\s*POINT\s*\(", re.IGNORECASE)
 
 
-def map_stage(raw_status):
+def map_stage(raw_status, cofo_date=""):
+    if cofo_date:
+        return "Final / C of O"
     s = (raw_status or "").lower()
-    if any(k in s for k in ("final", "complete", "issued c of o", "certificate of occupancy", "closed")):
+    if any(k in s for k in ("final", "complete", "c of o", "certificate of occupancy", "closed")):
         return "Final / C of O"
     if any(k in s for k in ("issued", "active", "approved", "inspection")):
         return "Active Permit"
@@ -44,8 +41,11 @@ def clean_zip(z):
     return m.group(1) if m else ""
 
 
-def is_point_string(val):
-    return bool(POINT_RE.match(str(val or "")))
+def clean_unit(u):
+    s = str(u or "").strip()
+    if s.endswith(".0"):
+        s = s[:-2]
+    return s
 
 
 def load_existing():
@@ -71,7 +71,7 @@ def main():
 
     existing = load_existing()
     reader = csv.DictReader(io.StringIO(text))
-    added, updated, skipped_coords = 0, 0, 0
+    added, updated, skipped = 0, 0, 0
 
     for raw in reader:
         normalized = {str(k).lower().strip(): ("" if v is None else str(v).strip()) for k, v in raw.items() if k}
@@ -83,43 +83,43 @@ def main():
                     return val
             return ""
 
-        desc = " ".join(
-            v for k, v in normalized.items()
-            if any(w in k for w in ("desc", "scope", "type", "class", "work", "permit_type")) and v
-        ).lower()
-
-        if any(noise in desc for noise in RESIDENTIAL_NOISE) and "commercial" not in desc and "tenant" not in desc:
+        # Skip residential permits using Mesa's permit_type field
+        permit_type = pick("permit_type").upper()
+        is_new_res = pick("new_residential_permit").upper()
+        if permit_type == "RES" or is_new_res == "Y":
+            skipped += 1
             continue
 
-        permit_id = pick("permit_number", "permit_no", "permitnum", "permit_id", "record_id", "case_number")
+        permit_id = pick("permit_number", "permit_no", "permitnum", "permit_id", "record_id")
         if not permit_id:
+            skipped += 1
             continue
+
+        # Grab real street address first (NOT 'location', which holds POINT coords)
+        address = pick("property_address", "address", "street_address", "site_address", "full_address")
+        if not address or POINT_RE.match(address):
+            skipped += 1
+            continue
+
+        unit = clean_unit(pick("unit_num"))
+        if unit:
+            address = f"{address} Ste {unit}"
 
         lead_id = f"PRM-{permit_id}"
-        raw_addr = pick("address", "street_address", "site_address", "location", "full_address")
-        raw_biz = pick("business_name", "tenant", "dba", "project_name")
-
-        if is_point_string(raw_addr) or is_point_string(raw_biz):
-            skipped_coords += 1
-            continue
-
-        address = raw_addr
         city = (pick("city", "municipality") or "Mesa").title()
         zip_code = clean_zip(pick("zip", "zip_code", "postal_code"))
-        applicant = pick("contractor", "applicant", "company", "gc_name", "developer")
-        raw_date = pick("issue_date", "issued_date", "applied_date", "filing_date", "date")[:10]
+        contractor = pick("contractor_name", "contractor", "applicant", "gc_name", "developer")
+        phone = pick("contractor_phone", "phone", "contact_phone")
+        raw_date = pick("issued_date", "opened_date", "applied_date", "filing_date")[:10]
+        cofo_date = pick("cofo_date")[:10]
         raw_status = pick("status", "permit_status", "stage")
-        notes_scope = pick("description", "work_description", "scope", "project_name")
+        notes_scope = pick("description_of_work", "short_notes", "description", "work_description", "scope")
+        raw_biz = pick("business_name", "application_name", "tenant", "dba", "project_name")
 
-        stage = map_stage(raw_status)
-        fiber = "No Fiber — Buildout Survey" if any(w in desc for w in ("new", "shell", "ground")) else "Pending Construction"
-
-        if raw_biz:
-            biz_name = raw_biz
-        elif address:
-            biz_name = f"TBD Commercial Tenant ({address})"
-        else:
-            continue
+        stage = map_stage(raw_status, cofo_date)
+        desc_lower = f"{notes_scope} {pick('type_of_work')}".lower()
+        fiber = "No Fiber — Buildout Survey" if any(w in desc_lower for w in ("new", "shell", "ground")) else "Pending Construction"
+        biz_name = raw_biz if raw_biz and not POINT_RE.match(raw_biz) else f"TBD Commercial Tenant ({address})"
 
         if lead_id in existing:
             row = existing[lead_id]
@@ -129,10 +129,10 @@ def main():
                 row["filing_or_permit_date"] = raw_date
             if address and not row.get("address"):
                 row["address"] = address
-            if zip_code and not row.get("zip"):
-                row["zip"] = zip_code
-            if applicant and not row.get("gc_or_developer"):
-                row["gc_or_developer"] = applicant
+            if contractor and not row.get("gc_or_developer"):
+                row["gc_or_developer"] = contractor
+            if phone and not row.get("phone"):
+                row["phone"] = phone
             updated += 1
         else:
             new_row = {
@@ -144,14 +144,14 @@ def main():
                 "city": city,
                 "zip": zip_code,
                 "is_storefront": "Yes",
-                "source": "City Permit Feed",
+                "source": "City of Mesa Permits",
                 "filing_or_permit_date": raw_date,
                 "entity_or_permit_id": permit_id,
                 "permit_stage": stage,
-                "target_open_date": "",
-                "gc_or_developer": applicant,
-                "owner_or_contact": "",
-                "phone": pick("phone", "contact_phone"),
+                "target_open_date": cofo_date,
+                "gc_or_developer": contractor,
+                "owner_or_contact": pick("applicant"),
+                "phone": phone,
                 "fiber_status": fiber,
                 "current_provider": "Unknown/New",
                 "contract_end_date": "",
@@ -176,10 +176,7 @@ def main():
         for row in existing.values():
             writer.writerow({h: row.get(h, "") for h in CSV_HEADERS})
 
-    print(
-        f"Done: {added} added, {updated} updated, {skipped_coords} coordinate rows skipped. "
-        f"Total rows: {len(existing)}"
-    )
+    print(f"Done: {added} added, {updated} updated, {skipped} skipped. Total rows: {len(existing)}")
 
 
 if __name__ == "__main__":
