@@ -1,0 +1,43 @@
+name: CI Validate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    paths:
+      - "scripts/fetch_permits.py"
+      - "data/leads.csv"
+      - ".github/workflows/**"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Syntax check
+        run: python -m py_compile scripts/fetch_permits.py
+      - name: Validate leads.csv headers and noise guards
+        run: |
+          python - <<'EOF'
+          import csv, re
+
+          expected = [
+              "id", "business_name", "dba_or_trade_name", "lead_type", "address", "city", "zip",
+              "is_storefront", "source", "filing_or_permit_date", "entity_or_permit_id", "permit_stage",
+              "target_open_date", "gc_or_developer", "owner_or_contact", "phone", "fiber_status",
+              "current_provider", "contract_end_date", "buyout_eligible", "assigned_rep",
+              "call_attempted", "door_knocked", "lead_worked", "site_survey_submitted",
+              "bridge_5g_coax_pitched", "notes",
+          ]
+          point_re = re.compile(r"^\s*POINT\s*\(", re.I)
+
+          with open("data/leads.csv", newline="", encoding="utf-8-sig") as f:
+              reader = csv.DictReader(f)
+              assert reader.fieldnames == expected, f"Header mismatch: {reader.fieldnames}"
+              bad = [r["id"] for r in reader if point_re.match((r.get("address") or ""))]
+              assert not bad, f"Found WKT POINT rows in leads.csv: {bad}"
+          print("leads.csv validation passed.")
+          EOF
