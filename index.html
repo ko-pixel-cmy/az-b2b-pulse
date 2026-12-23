@@ -644,8 +644,36 @@
       saveData(added ? `${label}: added ${added} new lead(s).` : `${label}: no new leads to add.`);
     }
     document.getElementById("refreshDailyBtn").onclick = () => mergeLeads(DAILY_POOL, "Daily Pull");
-    document.getElementById("refreshWeeklyBtn").onclick = () => mergeLeads(WEEKLY_POOL, "Weekly Pull");
-
+document.getElementById("refreshWeeklyBtn").onclick = async () => {
+  try {
+    const res = await fetch(`./data/leads.csv?t=${Date.now()}`);
+    if (!res.ok) throw new Error("data/leads.csv not found");
+    const rows = parseCSV(await res.text());
+    if (rows.length < 2) return;
+    const headers = rows[0].map(h => h.trim().replace(/^\uFEFF/, ""));
+    let added = 0, updated = 0;
+    rows.slice(1).forEach(r => {
+      const obj = {};
+      headers.forEach((h, idx) => obj[h] = (r[idx] || "").trim());
+      if (!obj.id && !obj.business_name) return;
+      const existing = leads.find(x => x.id === obj.id);
+      if (existing) {
+        CSV_HEADERS.forEach(h => {
+          if (!["notes","call_attempted","door_knocked","lead_worked","site_survey_submitted","bridge_5g_coax_pitched"].includes(h) && obj[h]) {
+            existing[h] = obj[h];
+          }
+        });
+        updated++;
+      } else {
+        leads.unshift(obj);
+        added++;
+      }
+    });
+    saveData(`Weekly Pull: ${added} added, ${updated} updated (notes preserved).`);
+  } catch (err) {
+    document.getElementById("statusMsg").textContent = "Weekly Pull failed: " + err.message;
+  }
+};
     // Robust CSV parser & importer
     function parseCSV(text) {
       const rows = [];
