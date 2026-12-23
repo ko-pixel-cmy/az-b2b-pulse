@@ -29,11 +29,19 @@ STEP_SUMMARY_FILE = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
 PRUNE_EXISTING = os.environ.get("PRUNE_EXISTING", "true").strip().lower() in ("1", "true", "yes")
 
 POINT_RE = re.compile(r"^\s*POINT\s*\(", re.IGNORECASE)
+AZ_ZIP_RE = re.compile(r"\b(85\d{3}|86\d{3})\b")
+ID_PREFIX_RE = re.compile(r"^(?:PRM|MESA|CITY|TMPE|PHX)-", re.IGNORECASE)
 
 SKIP_KEYWORDS = (
     "solar panel", "maintenence", "maintenance", "roof replacement",
     "ses replacement", "storage racks", "city of mesa", "multifamily",
-    "electrical", "panel upgrade", "demolition",
+    "apartment", "apartments", "electrical", "panel upgrade", "demolition",
+    "fire alarm", "fire suppression", "hood fire", "backflow",
+    "gas line", "power shutdown", "temp power", "temporary power",
+    "construction trailer", "paving", "washer", "dryer",
+    "duplicate certificate", "funeral", "uninstall", "playground",
+    "shade structure", "park", "rail expansion", "ammo testing",
+    "propane tank", "water line", "cul de sac",
 )
 
 PLACEHOLDER_SCOPES = {"", "n/a", "na", "none", "tbd", "null"}
@@ -60,8 +68,8 @@ def classify_lead_type(desc_lower):
     return "Commercial Permit"
 
 
-def clean_zip(z):
-    m = re.search(r"\b(\d{5})\b", str(z or ""))
+def clean_az_zip(z):
+    m = AZ_ZIP_RE.search(str(z or ""))
     return m.group(1) if m else ""
 
 
@@ -74,7 +82,15 @@ def clean_unit(u):
 
 def slug_code(label):
     cleaned = re.sub(r"[^A-Za-z0-9]+", "", (label or "").upper())
-    return (cleaned[:4] or "CITY")
+    return cleaned[:4] or "CITY"
+
+
+def canonical_key(lead_id, address="", permit_id=""):
+    raw_id = ID_PREFIX_RE.sub("", (lead_id or "").strip()).upper()
+    if raw_id:
+        return f"ID:{raw_id}"
+    norm_addr = re.sub(r"\s+", " ", (address or "").strip().lower())
+    return f"ADDR:{norm_addr}|PID:{(permit_id or '').strip().upper()}"
 
 
 def is_noise_text(text):
@@ -86,7 +102,7 @@ def fetch_csv_text(url, retries=3, backoff=2):
     last_err = None
     for attempt in range(1, retries + 1):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "AZ-B2B-Pulse/1.2"})
+            req = urllib.request.Request(url, headers={"User-Agent": "AZ-B2B-Pulse/1.3"})
             with urllib.request.urlopen(req, timeout=30) as resp:
                 return resp.read().decode("utf-8-sig", errors="replace")
         except (urllib.error.URLError, TimeoutError, OSError) as err:
@@ -103,8 +119,14 @@ def load_csv_rows(path):
     with open(path, mode="r", encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
             lead_id = (row.get("id") or "").strip()
-            if lead_id:
-                rows[lead_id] = {h: (row.get(h) or "").strip() for h in CSV_HEADERS}
+            if not lead_id:
+                continue
+            cleaned = {h: (row.get(h) or "").strip() for h in CSV_HEADERS}
+            cleaned["zip"] = clean_az_zip(cleaned.get("zip", ""))
+            key = canonical_key(lead_id, cleaned.get("address", ""), cleaned.get("entity_or_permit_id", ""))
+            # Prefer namespaced/newer IDs over legacy PRM- duplicates
+            if key not in rows or (rows[key]["id"].startswith("PRM-") and not lead_id.startswith("PRM-")):
+                rows[key] = cleaned
     return rows
 
 
@@ -142,31 +164,31 @@ def main():
     existing = load_csv_rows(DATA_FILE)
     manual_rows = load_csv_rows(MANUAL_FILE)
 
-    # Merge curated manual leads without overwriting preserved rep edits in leads.csv
-    for lead_id, mrow in manual_rows.items():
-        if lead_id not in existing:
-            existing[lead_id] = mrow
+    for key, mrow in manual_rows.items():
+        if key not in existing:
+            existing[key] = mrow
 
     pruned = 0
     if PRUNE_EXISTING and existing:
         kept = {}
-        for lead_id, row in existing.items():
+        for key, row in existing.items():
+            lead_id = row.get("id", "")
             if lead_id.startswith(("PRM-TEST-", "ACC-L", "MAN-")):
-                kept[lead_id] = row
+                kept[key] = row
                 continue
             combined = f"{row.get('business_name', '')} {row.get('notes', '')} {row.get('address', '')}"
             if POINT_RE.match(row.get("address", "")) or is_noise_text(combined):
                 pruned += 1
                 continue
-            kept[lead_id] = row
+            kept[key] = row
         existing = kept
+
+    added, updated, skipped = 0, 0, 0
+    schema_warnings = []
 
     if not feeds:
         print("No PERMIT_CSV_URL or PERMIT_CSV_URLS set. Skipping remote fetch.")
     else:
-        added, updated, skipped = 0, 0, 0
-        schema_warnings = []
-
         for code, default_city, url in feeds:
             text = fetch_csv_text(url)
             reader = csv.DictReader(io.StringIO(text))
@@ -212,9 +234,10 @@ def main():
                     address = f"{address} Ste {unit}"
 
                 lead_id = f"{code}-{permit_id}"
+                key = canonical_key(lead_id, address, permit_id)
                 raw_city = pick("city", "municipality")
                 city = raw_city.title() if raw_city else default_city
-                zip_code = clean_zip(pick("zip", "zip_code", "postal_code", "contractor_zip"))
+                zip_code = clean_az_zip(pick("zip", "zip_code", "postal_code"))
                 contractor = pick("contractor_name", "contractor", "applicant", "gc_name", "developer")
                 phone = pick("contractor_phone", "phone", "contact_phone")
                 raw_date = pick("issued_date", "opened_date", "applied_date", "filing_date")[:10]
@@ -242,17 +265,19 @@ def main():
                 )
                 biz_name = raw_biz if raw_biz and not POINT_RE.match(raw_biz) else f"TBD Commercial Tenant ({address})"
 
-                if lead_id in existing:
-                    row = existing[lead_id]
+                if key in existing:
+                    row = existing[key]
+                    row["id"] = lead_id
+                    row["lead_type"] = lead_type
                     if stage:
                         row["permit_stage"] = stage
                     if raw_date and not row.get("filing_or_permit_date"):
                         row["filing_or_permit_date"] = raw_date
-                    if address and not row.get("address"):
+                    if address:
                         row["address"] = address
                     if raw_city and row.get("city") == default_city:
                         row["city"] = city
-                    if zip_code and not row.get("zip"):
+                    if zip_code:
                         row["zip"] = zip_code
                     if contractor and not row.get("gc_or_developer"):
                         row["gc_or_developer"] = contractor
@@ -291,7 +316,7 @@ def main():
                     }
                     for field in PRESERVED_FIELDS:
                         new_row.setdefault(field, "")
-                    existing[lead_id] = new_row
+                    existing[key] = new_row
                     added += 1
 
     ordered_rows = sorted(
@@ -307,10 +332,11 @@ def main():
         for row in ordered_rows:
             writer.writerow({h: row.get(h, "") for h in CSV_HEADERS})
 
-    print(
+    summary_msg = (
         f"Done: {added} added, {updated} updated, {skipped} skipped, "
         f"{pruned} pruned. Total rows: {len(ordered_rows)}"
     )
+    print(summary_msg)
 
     summary_lines = [
         "### AZ B2B Pulse Permit Refresh",
