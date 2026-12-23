@@ -76,8 +76,12 @@ def main():
             continue
 
         lead_id = f"PRM-{permit_id}"
-        address = pick("address", "street_address", "site_address", "location")
-        city = pick("city", "municipality") or "Mesa"
+        raw_addr = pick("address", "street_address", "site_address", "location", "full_address")
+        # Strip WKT POINT strings like "POINT (-111.835 33.404)"
+        is_coords = bool(re.match(r"^\s*POINT\s*\(", raw_addr, re.I))
+        address = "" if is_coords else raw_addr
+
+        city = (pick("city", "municipality") or "Mesa").title()
         zip_code = clean_zip(pick("zip", "zip_code", "postal_code"))
         applicant = pick("contractor", "applicant", "company", "gc_name", "developer")
         raw_date = pick("issue_date", "issued_date", "applied_date", "filing_date", "date")[:10]
@@ -86,7 +90,15 @@ def main():
 
         stage = map_stage(raw_status)
         fiber = "No Fiber — Buildout Survey" if any(w in desc for w in ("new", "shell", "ground")) else "Pending Construction"
-        biz_name = pick("business_name", "tenant", "dba", "project_name") or f"TBD Commercial Tenant ({address})"
+
+        biz_name = pick("business_name", "tenant", "dba", "project_name")
+        if not biz_name:
+            if not address:
+                continue  # Skip coordinate-only / nameless rows
+            biz_name = f"TBD Commercial Tenant ({address})"
+
+        if is_coords and raw_addr:
+            notes_scope = f"{notes_scope} | Coords: {raw_addr}".strip(" |")
 
         if lead_id in existing:
             if stage:
