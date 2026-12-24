@@ -46,6 +46,8 @@ SKIP_KEYWORDS = (
     "shade structure", "park renovation", "parking lot", "rail expansion",
     "ammo testing", "propane tank", "water line", "cul de sac",
     "warmer combo", "install fp", "data center",
+    "cell tower", "antenna", "facp", "sprinkler monitoring",
+    "annual facility permit", "tmo -", "ahu",
 )
 
 PLACEHOLDER_SCOPES = {"", "n/a", "na", "none", "tbd", "null"}
