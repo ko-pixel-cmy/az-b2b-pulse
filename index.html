@@ -49,6 +49,14 @@
 
   <main class="max-w-7xl mx-auto px-4 py-5 space-y-5">
 
+    <!-- Sample View Banner -->
+    <div id="sampleBanner" class="hidden items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs no-print">
+      <span><strong>Sample View:</strong> Showing demo leads until live permits load. Pulling live CSV data automatically replaces sample rows.</span>
+      <button id="bannerPullBtn" type="button" class="px-3 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/50 text-amber-100 font-semibold whitespace-nowrap transition">
+        + Weekly Pull
+      </button>
+    </div>
+
     <!-- KPI Strip -->
     <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
@@ -282,62 +290,66 @@
       "contract_end_date","buyout_eligible","assigned_rep","call_attempted","door_knocked",
       "lead_worked","site_survey_submitted","bridge_5g_coax_pitched","notes"
     ];
+    const PRESERVED_FIELDS = [
+      "assigned_rep","contract_end_date","buyout_eligible","notes",
+      "call_attempted","door_knocked","lead_worked","site_survey_submitted","bridge_5g_coax_pitched"
+    ];
 
     const SAMPLE_LEADS = [
       {
-        id: "AZ-2026-001", business_name: "Sonoran Brew Roasters LLC", dba_or_trade_name: "Sonoran Brew Coffee",
+        id: "SAMPLE-001", is_sample: true, business_name: "Sonoran Brew Roasters LLC", dba_or_trade_name: "Sonoran Brew Coffee",
         lead_type: "Opened Business", address: "15420 W Bell Rd Ste 104", city: "Surprise", zip: "85374",
-        is_storefront: "Yes", source: "Arizona Business Center", filing_or_permit_date: "2026-12-12",
+        is_storefront: "Yes", source: "SAMPLE", filing_or_permit_date: "2026-12-12",
         entity_or_permit_id: "L24589102", permit_stage: "", target_open_date: "", gc_or_developer: "",
         owner_or_contact: "Elena Morales", phone: "623-555-0148", fiber_status: "Fiber Live",
         current_provider: "Cox", contract_end_date: "2027-02-15", buyout_eligible: "Yes",
         assigned_rep: "Unassigned", call_attempted: "No", door_knocked: "No", lead_worked: "No",
         site_survey_submitted: "No", bridge_5g_coax_pitched: "No",
-        notes: "New storefront in strip plaza; corner unit near Loop 303."
+        notes: "Sample lead — new storefront in strip plaza; corner unit near Loop 303."
       },
       {
-        id: "AZ-2026-002", business_name: "Desert Spine & Wellness", dba_or_trade_name: "Desert Spine Clinic",
+        id: "SAMPLE-002", is_sample: true, business_name: "Desert Spine & Wellness", dba_or_trade_name: "Desert Spine Clinic",
         lead_type: "New Construction / TI", address: "9840 W Northern Ave Ste 210", city: "Glendale", zip: "85305",
-        is_storefront: "Yes", source: "City Permit Export", filing_or_permit_date: "2026-12-08",
+        is_storefront: "Yes", source: "SAMPLE", filing_or_permit_date: "2026-12-08",
         entity_or_permit_id: "BLD2026-08421", permit_stage: "Active Permit", target_open_date: "2027-03-01",
         gc_or_developer: "Southwest Commercial Builders", owner_or_contact: "Marcus Vance", phone: "602-555-0192",
         fiber_status: "No Fiber — Buildout Survey", current_provider: "Unknown/New", contract_end_date: "",
         buyout_eligible: "No", assigned_rep: "Unassigned", call_attempted: "No", door_knocked: "No",
         lead_worked: "No", site_survey_submitted: "Yes", bridge_5g_coax_pitched: "No",
-        notes: "TI shell buildout; verify fiber conduit with GC."
+        notes: "Sample lead — TI shell buildout; verify fiber conduit with GC."
       },
       {
-        id: "AZ-2026-003", business_name: "West Valley Auto Spa LLC", dba_or_trade_name: "West Valley Detailing",
+        id: "SAMPLE-003", is_sample: true, business_name: "West Valley Auto Spa LLC", dba_or_trade_name: "West Valley Detailing",
         lead_type: "New Construction / TI", address: "13650 W McDowell Rd", city: "Goodyear", zip: "85395",
-        is_storefront: "Yes", source: "Maricopa County Permits", filing_or_permit_date: "2026-12-10",
+        is_storefront: "Yes", source: "SAMPLE", filing_or_permit_date: "2026-12-10",
         entity_or_permit_id: "PRM-2026-3319", permit_stage: "Final / C of O", target_open_date: "2027-01-15",
         gc_or_developer: "Canyon Ridge Dev", owner_or_contact: "Devon Reed", phone: "623-555-0166",
         fiber_status: "Coax / Fiber-Powered", current_provider: "Unknown/New", contract_end_date: "",
         buyout_eligible: "No", assigned_rep: "Kevin", call_attempted: "Yes", door_knocked: "No",
         lead_worked: "No", site_survey_submitted: "No", bridge_5g_coax_pitched: "Yes",
-        notes: "Pitched coax bridge for Day-1 POS & cameras."
+        notes: "Sample lead — pitched coax bridge for Day-1 POS & cameras."
       },
       {
-        id: "AZ-2026-004", business_name: "Cactus Peak Consulting LLC", dba_or_trade_name: "",
+        id: "SAMPLE-004", is_sample: true, business_name: "Cactus Peak Consulting LLC", dba_or_trade_name: "",
         lead_type: "Opened Business", address: "10214 W Olive Ave", city: "Peoria", zip: "85345",
-        is_storefront: "No", source: "Arizona Business Center", filing_or_permit_date: "2026-12-14",
+        is_storefront: "No", source: "SAMPLE", filing_or_permit_date: "2026-12-14",
         entity_or_permit_id: "L24599011", permit_stage: "", target_open_date: "", gc_or_developer: "",
         owner_or_contact: "Jordan Hale", phone: "623-555-0131", fiber_status: "Coax / Fiber-Powered",
         current_provider: "CenturyLink/Lumen", contract_end_date: "2027-01-30", buyout_eligible: "Yes",
         assigned_rep: "Unassigned", call_attempted: "No", door_knocked: "No", lead_worked: "No",
         site_survey_submitted: "No", bridge_5g_coax_pitched: "No",
-        notes: "Likely residential address — call before visiting."
+        notes: "Sample lead — likely residential address; call before visiting."
       },
       {
-        id: "AZ-2026-005", business_name: "Mesa Dental Partners", dba_or_trade_name: "Red Mountain Dental",
+        id: "SAMPLE-005", is_sample: true, business_name: "Mesa Dental Partners", dba_or_trade_name: "Red Mountain Dental",
         lead_type: "New Construction / TI", address: "6420 E Superstition Springs Blvd", city: "Mesa", zip: "85206",
-        is_storefront: "Yes", source: "Mesa TI Permits", filing_or_permit_date: "2026-12-05",
+        is_storefront: "Yes", source: "SAMPLE", filing_or_permit_date: "2026-12-05",
         entity_or_permit_id: "TI2026-1182", permit_stage: "In Review", target_open_date: "2027-04-15",
         gc_or_developer: "Apex Medical Interiors", owner_or_contact: "Dr. Priya Nair", phone: "480-555-0184",
         fiber_status: "No Fiber — Buildout Survey", current_provider: "Unknown/New", contract_end_date: "",
         buyout_eligible: "No", assigned_rep: "Unassigned", call_attempted: "No", door_knocked: "No",
         lead_worked: "No", site_survey_submitted: "No", bridge_5g_coax_pitched: "No",
-        notes: "Bundle with adjacent retail suites for fiber buildout."
+        notes: "Sample lead — bundle with adjacent retail suites for fiber buildout."
       }
     ];
 
@@ -354,38 +366,55 @@
       }
     ];
 
-    const WEEKLY_POOL = [
-      {
-        id: "AZ-W-201", business_name: "TBD Commercial Tenant (Union Hills)", dba_or_trade_name: "",
-        lead_type: "New Construction / TI", address: "8350 W Union Hills Dr", city: "Glendale", zip: "85308",
-        is_storefront: "Yes", source: "Phoenix Permits", filing_or_permit_date: "2026-12-18",
-        entity_or_permit_id: "BLD2026-09910", permit_stage: "In Review", target_open_date: "2027-05-01",
-        gc_or_developer: "Sunbelt Construction", owner_or_contact: "", phone: "",
-        fiber_status: "No Fiber — Buildout Survey", current_provider: "Unknown/New", contract_end_date: "",
-        buyout_eligible: "No", assigned_rep: "Unassigned", call_attempted: "No", door_knocked: "No",
-        lead_worked: "No", site_survey_submitted: "No", bridge_5g_coax_pitched: "No", notes: "Weekly pull — 3-suite retail shell."
-      }
-    ];
-
     let leads = [];
     let selectedType = "all";
     let viewMode = "table";
     let selectedIds = new Set();
     let activeLeadId = null;
 
+    function isSampleLead(lead) {
+      if (!lead) return false;
+      const id = String(lead.id || "").trim().toUpperCase();
+      const src = String(lead.source || "").trim().toUpperCase();
+      const name = String(lead.business_name || "").trim().toLowerCase();
+      return Boolean(lead.is_sample) || src === "SAMPLE" || id.startsWith("SAMPLE-") || name.startsWith("sample ");
+    }
+
+    function hasRealLeads(list) {
+      return Array.isArray(list) && list.some(l => !isSampleLead(l));
+    }
+
+    function pruneSamplesIfRealExist(list) {
+      return hasRealLeads(list) ? list.filter(l => !isSampleLead(l)) : list;
+    }
+
+    function updateSampleBanner() {
+      const banner = document.getElementById("sampleBanner");
+      const show = leads.length > 0 && leads.every(isSampleLead);
+      banner.classList.toggle("hidden", !show);
+      banner.classList.toggle("flex", show);
+    }
+
     function loadData() {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
-        try { leads = JSON.parse(saved); } catch { leads = [...SAMPLE_LEADS]; }
+        try {
+          const parsed = JSON.parse(saved);
+          leads = Array.isArray(parsed) ? pruneSamplesIfRealExist(parsed) : JSON.parse(JSON.stringify(SAMPLE_LEADS));
+        } catch {
+          leads = JSON.parse(JSON.stringify(SAMPLE_LEADS));
+        }
       } else {
         leads = JSON.parse(JSON.stringify(SAMPLE_LEADS));
       }
     }
 
     function saveData(msg) {
+      leads = pruneSamplesIfRealExist(leads);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(leads));
       if (msg) document.getElementById("statusMsg").textContent = msg;
       populateFilterDropdowns();
+      updateSampleBanner();
       render();
     }
 
@@ -412,6 +441,12 @@
       if (status === "Coax / Fiber-Powered") return "bg-sky-500/20 text-sky-300 border border-sky-500/30";
       if (status === "No Fiber — Buildout Survey") return "bg-rose-500/20 text-rose-300 border border-rose-500/30";
       return "bg-amber-500/20 text-amber-300 border border-amber-500/30";
+    }
+
+    function samplePill(lead) {
+      return isSampleLead(lead)
+        ? `<span class="badge bg-amber-500/20 text-amber-300 border border-amber-500/40 ml-1.5">SAMPLE</span>`
+        : "";
     }
 
     function getFiltered() {
@@ -465,7 +500,7 @@
         return `<tr class="hover:bg-slate-800/40 transition">
           <td class="p-3 no-print"><input type="checkbox" ${checkedRoute} onchange="toggleRoute('${escapeAttr(l.id)}', this.checked)" class="accent-sky-500" /></td>
           <td class="p-3">
-            <div class="font-semibold text-white">${escapeHtml(l.business_name)}</div>
+            <div class="font-semibold text-white flex items-center flex-wrap">${escapeHtml(l.business_name)}${samplePill(l)}</div>
             <div class="text-xs text-slate-400">${escapeHtml(fullAddr)}</div>
             ${l.is_storefront === "No" ? `<span class="badge bg-slate-800 text-slate-400 mt-1">Home / Agent</span>` : ""}
           </td>
@@ -500,7 +535,7 @@
               <div class="flex items-start gap-2">
                 <input type="checkbox" ${checkedRoute} onchange="toggleRoute('${escapeAttr(l.id)}', this.checked)" class="mt-1 accent-sky-500 no-print" />
                 <div>
-                  <h3 class="font-bold text-white leading-tight">${escapeHtml(l.business_name)}</h3>
+                  <h3 class="font-bold text-white leading-tight flex items-center flex-wrap">${escapeHtml(l.business_name)}${samplePill(l)}</h3>
                   <p class="text-xs text-slate-400 mt-0.5">${escapeHtml(fullAddr)}</p>
                 </div>
               </div>
@@ -632,48 +667,67 @@
     };
     document.getElementById("clearRouteBtn").onclick = () => { selectedIds.clear(); render(); };
 
-    // Daily / Weekly simulated pull
-    function mergeLeads(incoming, label) {
-      let added = 0;
+    function upsertLeads(incoming, label, suffixNote = "") {
+      let added = 0, updated = 0;
+      const incomingReal = incoming.some(item => !isSampleLead(item));
+      if (incomingReal) {
+        leads = leads.filter(l => !isSampleLead(l));
+      }
+
       incoming.forEach(item => {
-        if (!leads.some(x => x.id === item.id)) {
-          leads.unshift(JSON.parse(JSON.stringify(item)));
+        if (!item || isSampleLead(item)) return;
+        const cleanItem = { ...item, is_sample: false };
+        const existing = leads.find(x => x.id === cleanItem.id);
+        if (existing) {
+          CSV_HEADERS.forEach(h => {
+            if (!PRESERVED_FIELDS.includes(h) && cleanItem[h]) {
+              existing[h] = cleanItem[h];
+            }
+          });
+          existing.is_sample = false;
+          updated++;
+        } else {
+          leads.unshift(cleanItem);
           added++;
         }
       });
-      saveData(added ? `${label}: added ${added} new lead(s).` : `${label}: no new leads to add.`);
+
+      const msg = label === "Daily Pull"
+        ? (added ? `${label}: added ${added} new lead(s).` : `${label}: no new leads to add.`)
+        : `${label}: ${added} added, ${updated} updated${suffixNote}.`;
+      saveData(msg);
     }
-    document.getElementById("refreshDailyBtn").onclick = () => mergeLeads(DAILY_POOL, "Daily Pull");
-document.getElementById("refreshWeeklyBtn").onclick = async () => {
-  try {
-    const res = await fetch(`./data/leads.csv?t=${Date.now()}`);
-    if (!res.ok) throw new Error("data/leads.csv not found");
-    const rows = parseCSV(await res.text());
-    if (rows.length < 2) return;
-    const headers = rows[0].map(h => h.trim().replace(/^\uFEFF/, ""));
-    let added = 0, updated = 0;
-    rows.slice(1).forEach(r => {
-      const obj = {};
-      headers.forEach((h, idx) => obj[h] = (r[idx] || "").trim());
-      if (!obj.id && !obj.business_name) return;
-      const existing = leads.find(x => x.id === obj.id);
-      if (existing) {
-        CSV_HEADERS.forEach(h => {
-          if (!["notes","call_attempted","door_knocked","lead_worked","site_survey_submitted","bridge_5g_coax_pitched"].includes(h) && obj[h]) {
-            existing[h] = obj[h];
-          }
-        });
-        updated++;
-      } else {
-        leads.unshift(obj);
-        added++;
+
+    function rowsToLeadObjects(rows) {
+      if (rows.length < 2) return [];
+      const headers = rows[0].map(h => h.trim().replace(/^\uFEFF/, ""));
+      return rows.slice(1).map(r => {
+        const obj = {};
+        headers.forEach((h, idx) => obj[h] = (r[idx] || "").trim());
+        return obj;
+      }).filter(obj => obj.id || obj.business_name);
+    }
+
+    document.getElementById("refreshDailyBtn").onclick = () => {
+      upsertLeads(JSON.parse(JSON.stringify(DAILY_POOL)), "Daily Pull");
+    };
+
+    async function runWeeklyPull() {
+      try {
+        const res = await fetch(`./data/leads.csv?t=${Date.now()}`);
+        if (!res.ok) throw new Error("data/leads.csv not found");
+        const rows = parseCSV(await res.text());
+        const incoming = rowsToLeadObjects(rows);
+        if (!incoming.length) return;
+        upsertLeads(incoming, "Weekly Pull", " (notes preserved, samples pruned)");
+      } catch (err) {
+        document.getElementById("statusMsg").textContent = "Weekly Pull failed: " + err.message;
       }
-    });
-    saveData(`Weekly Pull: ${added} added, ${updated} updated (notes preserved).`);
-  } catch (err) {
-    document.getElementById("statusMsg").textContent = "Weekly Pull failed: " + err.message;
-  }
-};
+    }
+
+    document.getElementById("refreshWeeklyBtn").onclick = runWeeklyPull;
+    document.getElementById("bannerPullBtn").onclick = runWeeklyPull;
+
     // Robust CSV parser & importer
     function parseCSV(text) {
       const rows = [];
@@ -697,41 +751,22 @@ document.getElementById("refreshWeeklyBtn").onclick = async () => {
     document.getElementById("csvImportInput").addEventListener("change", async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      const text = await file.text();
-      const rows = parseCSV(text);
-      if (rows.length < 2) return;
-      const headers = rows[0].map(h => h.trim().replace(/^\uFEFF/, ""));
-      let added = 0, updated = 0;
-      rows.slice(1).forEach(r => {
-        const obj = {};
-        headers.forEach((h, idx) => obj[h] = (r[idx] || "").trim());
-        if (!obj.id && !obj.business_name) return;
-        const existing = leads.find(x => x.id === obj.id);
-        if (existing) {
-          // Preserve rep notes and checkboxes on re-import
-          CSV_HEADERS.forEach(h => {
-            if (!["notes","call_attempted","door_knocked","lead_worked","site_survey_submitted","bridge_5g_coax_pitched"].includes(h) && obj[h]) {
-              existing[h] = obj[h];
-            }
-          });
-          updated++;
-        } else {
-          leads.unshift(obj);
-          added++;
-        }
-      });
+      const rows = parseCSV(await file.text());
+      const incoming = rowsToLeadObjects(rows);
       e.target.value = "";
-      saveData(`CSV imported: ${added} added, ${updated} updated (notes preserved).`);
+      if (!incoming.length) return;
+      upsertLeads(incoming, "CSV imported", " (notes preserved, samples pruned)");
     });
 
-    // Export CSV
+    // Export CSV (excludes sample rows once real leads are loaded)
     document.getElementById("exportCsvBtn").onclick = () => {
+      const exportRows = hasRealLeads(leads) ? leads.filter(l => !isSampleLead(l)) : leads;
       const escapeCsv = v => {
         const s = String(v ?? "");
         return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
       };
       const lines = [CSV_HEADERS.join(",")];
-      leads.forEach(l => lines.push(CSV_HEADERS.map(h => escapeCsv(l[h])).join(",")));
+      exportRows.forEach(l => lines.push(CSV_HEADERS.map(h => escapeCsv(l[h])).join(",")));
       const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -742,11 +777,12 @@ document.getElementById("refreshWeeklyBtn").onclick = async () => {
     document.getElementById("resetDemoBtn").onclick = () => {
       leads = JSON.parse(JSON.stringify(SAMPLE_LEADS));
       selectedIds.clear();
-      saveData("Sample data restored.");
+      saveData("Sample data restored (Sample View).");
     };
 
     loadData();
     populateFilterDropdowns();
+    updateSampleBanner();
     render();
   </script>
 </body>
